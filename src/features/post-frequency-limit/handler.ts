@@ -1,6 +1,7 @@
 import { reddit } from '@devvit/web/server';
 import type { OnPostSubmitRequest } from '@devvit/web/shared';
 
+import { getPostFrequencySettings } from './settings.js';
 import {
   getRecentPostCount,
   markPostProcessed,
@@ -9,11 +10,7 @@ import {
   wasPostProcessed,
 } from './storage.js';
 
-const WINDOW_DAYS = 14;
-const MAX_POSTS = 1;
-
-const WINDOW_MILLISECONDS =
-  WINDOW_DAYS * 24 * 60 * 60 * 1000;
+const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
 
 export async function handlePostFrequencyLimit(
   input: OnPostSubmitRequest
@@ -39,8 +36,45 @@ export async function handlePostFrequencyLimit(
     return;
   }
 
-  const now = Date.now();
-  const cutoff = now - WINDOW_MILLISECONDS;
+  const config = await getPostFrequencySettings();
+
+  if (!config.enabled) {
+    console.log('Post frequency feature is disabled.');
+    await markPostProcessed(postId);
+    return;
+  }
+
+  const post = await reddit.getPostById(postId);
+
+  if (config.exemptModerators) {
+    const moderators = await reddit
+      .getModerators({
+        subredditName: post.subredditName,
+      })
+      .all();
+
+    const authorIsModerator = moderators.some(
+      (moderator) =>
+        moderator.username.toLowerCase() === authorName.toLowerCase()
+    );
+
+    if (authorIsModerator) {
+      console.log(
+        `Ignored ${postId}: u/${authorName} is a moderator.`
+      );
+
+      await markPostProcessed(postId);
+      return;
+    }
+  }
+
+  const timestampMs =
+    typeof input.post?.createdAt === 'number'
+      ? input.post.createdAt
+      : Date.now();
+
+  const cutoff =
+    timestampMs - config.windowDays * MILLISECONDS_PER_DAY;
 
   await removeExpiredPosts(
     subredditId,
@@ -53,18 +87,43 @@ export async function handlePostFrequencyLimit(
     authorId
   );
 
-  if (recentPostCount >= MAX_POSTS) {
-    const post = await reddit.getPostById(postId);
+  const violation =
+    recentPostCount >= config.maximumPosts;
 
-    await reddit.report(post, {
-      reason:
-        `Post frequency limit: u/${authorName} has submitted more than ` +
-        `${MAX_POSTS} post within ${WINDOW_DAYS} days.`,
-    });
+  if (violation) {
+    const reason =
+      `Post frequency limit: u/${authorName} submitted more than ` +
+      `${config.maximumPosts} post(s) within ${config.windowDays} days.`;
+
+    if (
+      config.action === 'report' ||
+      config.action === 'report-remove'
+    ) {
+      await reddit.report(post, { reason });
+    }
+
+    if (
+      config.action === 'remove' ||
+      config.action === 'report-remove'
+    ) {
+      await post.remove();
+
+      if (config.removalCommentEnabled) {
+        const comment = await reddit.submitComment({
+          id: postId,
+          text:
+            `${config.removalComment}\n\n` +
+            `Current limit: ${config.maximumPosts} post(s) every ` +
+            `${config.windowDays} days.`,
+        });
+
+        await comment.distinguish(true);
+      }
+    }
 
     console.log(
-      `Reported ${postId}: u/${authorName} exceeded the ` +
-      `${MAX_POSTS}-post/${WINDOW_DAYS}-day limit.`
+      `Violation ${postId}: u/${authorName}; action=${config.action}; ` +
+      `limit=${config.maximumPosts}/${config.windowDays} days.`
     );
   } else {
     console.log(
@@ -77,7 +136,7 @@ export async function handlePostFrequencyLimit(
     subredditId,
     authorId,
     postId,
-    now
+    timestampMs
   );
 
   await markPostProcessed(postId);

@@ -8,6 +8,62 @@
   "triggers": {
     "onPostSubmit": "/internal/triggers/on-post-submit"
   },
+  "settings": {
+    "subreddit": {
+      "postFrequencyEnabled": {
+        "type": "boolean",
+        "label": "Enable post-frequency enforcement",
+        "defaultValue": true
+      },
+      "postFrequencyMaximumPosts": {
+        "type": "number",
+        "label": "Maximum posts allowed",
+        "helpText": "The number of posts a user may submit during the rolling window.",
+        "defaultValue": 1
+      },
+      "postFrequencyWindowDays": {
+        "type": "number",
+        "label": "Rolling window in days",
+        "helpText": "Example: 14 means the app checks the previous 14 days.",
+        "defaultValue": 14
+      },
+      "postFrequencyAction": {
+        "type": "select",
+        "label": "Action when the limit is exceeded",
+        "defaultValue": "report",
+        "options": [
+          {
+            "label": "Report for moderator review",
+            "value": "report"
+          },
+          {
+            "label": "Remove automatically",
+            "value": "remove"
+          },
+          {
+            "label": "Report and remove",
+            "value": "report-remove"
+          }
+        ]
+      },
+      "postFrequencyExemptModerators": {
+        "type": "boolean",
+        "label": "Exempt moderators",
+        "defaultValue": true
+      },
+      "postFrequencyRemovalCommentEnabled": {
+        "type": "boolean",
+        "label": "Leave a comment when removing a post",
+        "defaultValue": true
+      },
+      "postFrequencyRemovalComment": {
+        "type": "paragraph",
+        "label": "Removal comment",
+        "helpText": "Displayed beneath automatically removed posts.",
+        "defaultValue": "Your post was removed because this community limits how frequently users may submit posts."
+      }
+    }
+  },
   "permissions": {
     "redis": true,
     "reddit": {
